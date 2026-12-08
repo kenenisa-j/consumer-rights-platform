@@ -42,13 +42,16 @@ export function TextField({ id, label, am, hint, invalid, error, optional, full,
   );
 }
 
-type SelectProps = Omit<ComponentProps<"select">, "id" | "className"> & { options: readonly string[]; placeholder?: string };
+export type SelectOption = string | { value: string; label: string };
+type SelectProps = Omit<ComponentProps<"select">, "id" | "className"> & { options: readonly SelectOption[]; placeholder?: string };
 export function SelectField({ id, label, am, hint, invalid, error, optional, full, options, placeholder, ...rest }: Common & SelectProps) {
   return (
     <Shell {...{ id, label, am, hint, invalid, error, optional, full }}>
       <select className="select" id={id} aria-invalid={error ? true : undefined} {...rest}>
         {placeholder && <option value="">{placeholder}</option>}
-        {options.map(o => <option key={o}>{o}</option>)}
+        {options.map(o =>
+          typeof o === "string" ? <option key={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>
+        )}
       </select>
     </Shell>
   );

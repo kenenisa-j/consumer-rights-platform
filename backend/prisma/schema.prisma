@@ -98,6 +98,45 @@ enum OfferStatus {
   EXPIRED
 }
 
+enum ChecklistStatus {
+  COMPLIANT
+  NON_COMPLIANT
+  NOT_APPLICABLE
+  NOT_VERIFIED
+}
+
+enum SurveillanceStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum InspectionWorkflowStatus {
+  SCHEDULED
+  IN_PROGRESS
+  SUBMITTED
+  APPROVED
+  RETURNED
+  CLOSED
+}
+
+enum CorrectiveActionStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLIED
+  OVERDUE
+  ESCALATED
+  CLOSED
+}
+
+enum EnforcementStatus {
+  RECOMMENDED
+  APPROVED
+  REJECTED
+  EXECUTED
+}
+
 // ------------------------------------------------------------------------------
 // Domain 1: IAM, Roles & Permissions
 // ------------------------------------------------------------------------------
@@ -139,6 +178,21 @@ model User {
   courtReferralsInvestigated CourtReferral[]           @relation("InvestigatingOfficer")
   courtReferralsApproved     CourtReferral[]           @relation("ApprovingDirector")
   caseHistoryLogged          CaseHistory[]
+  surveillanceCreated        SurveillanceActivity[]    @relation("SurveillanceCreator")
+  surveillanceAssigned       SurveillanceActivity[]    @relation("SurveillanceAssignee")
+  inspectionsSupervised      Inspection[]              @relation("InspectionSupervisor")
+  correctiveActionsAssigned  CorrectiveAction[]        @relation("CorrectiveActionOfficer")
+  correctiveActionsVerified  CorrectiveAction[]        @relation("CorrectiveActionVerifier")
+  followUpsConducted         InspectionFollowUp[]      @relation("FollowUpInspector")
+  enforcementsRecommended    EnforcementAction[]       @relation("EnforcementRecommender")
+  enforcementsApproved       EnforcementAction[]       @relation("EnforcementApprover")
+  surveillanceAudits         SurveillanceAuditLog[]
+  priceObservations          MarketPriceObservation[]
+  campaignsCreated           AwarenessCampaign[]
+  trainingsLed               TrainingSession[]
+  researchProjectsLed        ResearchProject[]
+  knowledgeDocsAuthored      KnowledgeDocument[]
+  satisfactionSurveys        SatisfactionSurvey[]
 
   @@map("users")
 }
@@ -268,6 +322,15 @@ model AdministrativeOffice {
   anonymousReports   AnonymousReport[]
   caseAssignments    CaseAssignment[]
   caseHistoryEntries CaseHistory[]
+  surveillanceActivities SurveillanceActivity[]
+  enforcementActions     EnforcementAction[]
+  priceObservations      MarketPriceObservation[]
+  consumerAssociations   ConsumerAssociation[]
+  awarenessCampaigns     AwarenessCampaign[]
+  trainingSessions       TrainingSession[]
+  stakeholderReferrals   StakeholderReferral[]
+  performanceIndicators  PerformanceIndicator[]
+  satisfactionSurveys    SatisfactionSurvey[]
 
   @@index([level])
   @@index([subcityCode])
@@ -312,6 +375,8 @@ model Market {
   merchants           Merchant[]
   cases               Case[]
   anonymousReports    AnonymousReport[]
+  surveillanceActivities SurveillanceActivity[]
+  priceObservations      MarketPriceObservation[]
 
   @@index([woredaOfficeId])
   @@index([subcityCode])
@@ -341,6 +406,9 @@ model Merchant {
   woredaOffice       AdministrativeOffice @relation("WoredaMerchants", fields: [woredaOfficeId], references: [id], onDelete: Restrict)
   staff              MerchantUser[]
   cases              Case[]
+  inspections        Inspection[]
+  correctiveActions  CorrectiveAction[]
+  priceObservations  MarketPriceObservation[]
 
   @@index([tradeName])
   @@index([woredaOfficeId])
@@ -440,6 +508,10 @@ model Case {
   courtReferral                CourtReferral?
   convertedFromReport          AnonymousReport?
   notifications                Notification[]
+  correctiveActions            CorrectiveAction[]
+  enforcementActions           EnforcementAction[]
+  stakeholderReferrals         StakeholderReferral[]
+  satisfactionSurveys          SatisfactionSurvey[]
 
   @@index([complainantId])
   @@index([merchantId])
@@ -545,38 +617,72 @@ model CaseSlaPause {
 }
 
 model Inspection {
-  id              String               @id @default(uuid())
-  caseId          String?              @map("case_id")
-  officeId        String               @map("office_id")
-  leadInspectorId String               @map("lead_inspector_id")
-  inspectionDate  DateTime             @map("inspection_date")
-  locationName    String               @map("location_name")
-  inspectionType  String               @map("inspection_type")
-  summary         String
-  actionTaken     String?              @map("action_taken")
-  createdAt       DateTime             @default(now()) @map("created_at")
+  id                       String                   @id @default(uuid())
+  caseId                   String?                  @map("case_id")
+  surveillanceActivityId   String?                  @map("surveillance_activity_id")
+  anonymousReportId        String?                  @map("anonymous_report_id")
+  merchantId               String?                  @map("merchant_id")
+  followUpOfInspectionId   String?                  @map("follow_up_of_inspection_id")
+  officeId                 String                   @map("office_id")
+  leadInspectorId          String                   @map("lead_inspector_id")
+  supervisorId             String?                  @map("supervisor_id")
+  inspectionDate           DateTime                 @map("inspection_date")
+  locationName             String                   @map("location_name")
+  inspectionType           String                   @map("inspection_type")
+  unregisteredBusinessName String?                  @map("unregistered_business_name")
+  businessOwnerName        String?                  @map("business_owner_name")
+  tinNumber                String?                  @map("tin_number")
+  businessSector           String?                  @map("business_sector")
+  status                   InspectionWorkflowStatus @default(SCHEDULED)
+  overallResult            String?                  @map("overall_result")
+  supervisorRemarks        String?                  @map("supervisor_remarks")
+  supervisorDecisionAt     DateTime?                @map("supervisor_decision_at")
+  completedAt              DateTime?                @map("completed_at")
+  summary                  String
+  actionTaken              String?                  @map("action_taken")
+  createdAt                DateTime                 @default(now()) @map("created_at")
 
-  case            Case?                @relation(fields: [caseId], references: [id], onDelete: Restrict)
-  office          AdministrativeOffice @relation(fields: [officeId], references: [id], onDelete: Restrict)
-  leadInspector   User                 @relation("LeadInspector", fields: [leadInspectorId], references: [id], onDelete: Restrict)
-  findings        InspectionFinding[]
+  case                     Case?                    @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  surveillanceActivity     SurveillanceActivity?    @relation(fields: [surveillanceActivityId], references: [id], onDelete: Restrict)
+  anonymousReport          AnonymousReport?         @relation(fields: [anonymousReportId], references: [id], onDelete: Restrict)
+  merchant                 Merchant?                @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  followUpOf               Inspection?              @relation("InspectionFollowUpChain", fields: [followUpOfInspectionId], references: [id], onDelete: Restrict)
+  followUpInspections      Inspection[]             @relation("InspectionFollowUpChain")
+  office                   AdministrativeOffice     @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  leadInspector            User                     @relation("LeadInspector", fields: [leadInspectorId], references: [id], onDelete: Restrict)
+  supervisor               User?                    @relation("InspectionSupervisor", fields: [supervisorId], references: [id], onDelete: Restrict)
+  findings                 InspectionFinding[]
+  correctiveActions        CorrectiveAction[]
+  followUpRecords          InspectionFollowUp[]
+  enforcementActions       EnforcementAction[]
+  stakeholderReferrals     StakeholderReferral[]
 
   @@index([officeId])
   @@index([caseId])
+  @@index([surveillanceActivityId])
+  @@index([anonymousReportId])
+  @@index([merchantId])
+  @@index([status])
   @@map("inspections")
 }
 
 model InspectionFinding {
-  id            String     @id @default(uuid())
-  inspectionId  String     @map("inspection_id")
-  metricName    String     @map("metric_name")
-  nominalValue  Decimal?   @db.Decimal(10, 3) @map("nominal_value")
-  measuredValue Decimal    @db.Decimal(10, 3) @map("measured_value")
-  unit          String
-  isViolation   Boolean    @map("is_violation")
-  notes         String?
+  id                String          @id @default(uuid())
+  inspectionId      String          @map("inspection_id")
+  criterionCode     String?         @map("criterion_code")
+  criterionLabel    String?         @map("criterion_label")
+  checklistStatus   ChecklistStatus @default(NOT_VERIFIED) @map("checklist_status")
+  violationCategory String?         @map("violation_category")
+  metricName        String          @map("metric_name")
+  nominalValue      Decimal?        @db.Decimal(10, 3) @map("nominal_value")
+  measuredValue     Decimal?        @db.Decimal(10, 3) @map("measured_value")
+  unit              String?
+  isViolation       Boolean         @map("is_violation")
+  evidenceRef       String?         @map("evidence_ref")
+  inspectorRemarks  String?         @map("inspector_remarks")
+  notes             String?
 
-  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  inspection        Inspection      @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
 
   @@index([inspectionId])
   @@map("inspection_findings")
@@ -727,6 +833,7 @@ model AnonymousReport {
   destinationOffice   AdministrativeOffice      @relation(fields: [destinationOfficeId], references: [id], onDelete: Restrict)
   convertedCase       Case?                     @relation(fields: [convertedCaseId], references: [id], onDelete: Restrict)
   auditLogs           AnonymousReportAuditLog[]
+  inspections         Inspection[]
 
   @@index([trackingTokenHash])
   @@index([destinationOfficeId])
@@ -845,4 +952,418 @@ model ContentItem {
   @@unique([kind, slug])
   @@index([kind, isPublished, sortOrder])
   @@map("content_items")
+}
+
+// ------------------------------------------------------------------------------
+// Domain 10: Market Surveillance, Corrective Actions & Enforcement
+// ------------------------------------------------------------------------------
+
+model SurveillanceActivity {
+  id                String               @id @default(uuid())
+  referenceNumber   String               @unique @map("reference_number")
+  title             String
+  sector            String
+  location          String
+  officeId          String               @map("office_id")
+  marketId          String?              @map("market_id")
+  createdById       String               @map("created_by_id")
+  assignedOfficerId String?              @map("assigned_officer_id")
+  status            SurveillanceStatus   @default(PLANNED)
+  scheduledDate     DateTime             @map("scheduled_date")
+  completedDate     DateTime?            @map("completed_date")
+  notes             String?
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+
+  office            AdministrativeOffice @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  market            Market?              @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  createdBy         User                 @relation("SurveillanceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignedOfficer   User?                @relation("SurveillanceAssignee", fields: [assignedOfficerId], references: [id], onDelete: Restrict)
+  inspections       Inspection[]
+  correctiveActions CorrectiveAction[]
+
+  @@index([officeId, status])
+  @@index([marketId])
+  @@map("surveillance_activities")
+}
+
+model CorrectiveAction {
+  id                     String                 @id @default(uuid())
+  inspectionId           String?                @map("inspection_id")
+  surveillanceActivityId String?                @map("surveillance_activity_id")
+  caseId                 String?                @map("case_id")
+  merchantId             String?                @map("merchant_id")
+  assignedOfficerId      String                 @map("assigned_officer_id")
+  verifiedById           String?                @map("verified_by_id")
+  requiredAction         String                 @map("required_action")
+  deadline               DateTime
+  businessResponse       String?                @map("business_response")
+  status                 CorrectiveActionStatus @default(OPEN)
+  verificationNotes      String?                @map("verification_notes")
+  verifiedAt             DateTime?              @map("verified_at")
+  closedAt               DateTime?              @map("closed_at")
+  createdAt              DateTime               @default(now()) @map("created_at")
+  updatedAt              DateTime               @updatedAt @map("updated_at")
+
+  inspection             Inspection?            @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  surveillanceActivity   SurveillanceActivity?  @relation(fields: [surveillanceActivityId], references: [id], onDelete: Restrict)
+  case                   Case?                  @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  merchant               Merchant?              @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  assignedOfficer        User                   @relation("CorrectiveActionOfficer", fields: [assignedOfficerId], references: [id], onDelete: Restrict)
+  verifiedBy             User?                  @relation("CorrectiveActionVerifier", fields: [verifiedById], references: [id], onDelete: Restrict)
+  followUps              InspectionFollowUp[]
+  enforcementActions     EnforcementAction[]
+
+  @@index([inspectionId])
+  @@index([status, deadline])
+  @@map("corrective_actions")
+}
+
+model InspectionFollowUp {
+  id                 String           @id @default(uuid())
+  correctiveActionId String           @map("corrective_action_id")
+  inspectionId       String           @map("inspection_id")
+  inspectorId        String           @map("inspector_id")
+  outcome            String
+  notes              String
+  checkedAt          DateTime         @default(now()) @map("checked_at")
+
+  correctiveAction   CorrectiveAction @relation(fields: [correctiveActionId], references: [id], onDelete: Cascade)
+  inspection         Inspection       @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  inspector          User             @relation("FollowUpInspector", fields: [inspectorId], references: [id], onDelete: Restrict)
+
+  @@index([correctiveActionId])
+  @@map("inspection_follow_ups")
+}
+
+model EnforcementAction {
+  id                 String               @id @default(uuid())
+  inspectionId       String?              @map("inspection_id")
+  correctiveActionId String?              @map("corrective_action_id")
+  caseId             String?              @map("case_id")
+  officeId           String               @map("office_id")
+  recommendedById    String               @map("recommended_by_id")
+  approvedById       String?              @map("approved_by_id")
+  actionType         String               @map("action_type")
+  statutoryBasis     String?              @map("statutory_basis")
+  details            String
+  status             EnforcementStatus    @default(RECOMMENDED)
+  decisionNotes      String?              @map("decision_notes")
+  decidedAt          DateTime?            @map("decided_at")
+  createdAt          DateTime             @default(now()) @map("created_at")
+
+  inspection         Inspection?          @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+  correctiveAction   CorrectiveAction?    @relation(fields: [correctiveActionId], references: [id], onDelete: Restrict)
+  case               Case?                @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  office             AdministrativeOffice @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  recommendedBy      User                 @relation("EnforcementRecommender", fields: [recommendedById], references: [id], onDelete: Restrict)
+  approvedBy         User?                @relation("EnforcementApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@index([officeId, status])
+  @@map("enforcement_actions")
+}
+
+model SurveillanceAuditLog {
+  id         String   @id @default(uuid())
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  actorId    String   @map("actor_id")
+  actionCode String   @map("action_code")
+  notes      String?
+  timestamp  DateTime @default(now())
+
+  actor      User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([entityType, entityId, timestamp])
+  @@map("surveillance_audit_logs")
+}
+
+// ------------------------------------------------------------------------------
+// Domain 11: Phase 2 — Market Intelligence & Price Monitoring
+// ------------------------------------------------------------------------------
+
+model ProductReference {
+  id           String                   @id @default(uuid())
+  code         String                   @unique
+  nameEn       String                   @map("name_en")
+  nameAm       String                   @map("name_am")
+  category     String
+  unit         String
+  isBasicGood  Boolean                  @default(true) @map("is_basic_good")
+  isActive     Boolean                  @default(true) @map("is_active")
+  observations MarketPriceObservation[]
+
+  @@map("product_references")
+}
+
+model MarketPriceObservation {
+  id            String               @id @default(uuid())
+  productId     String               @map("product_id")
+  marketId      String?              @map("market_id")
+  merchantId    String?              @map("merchant_id")
+  officeId      String               @map("office_id")
+  collectorId   String               @map("collector_id")
+  locationLabel String               @map("location_label")
+  recordedPrice Decimal              @db.Decimal(12, 2) @map("recorded_price")
+  currency      String               @default("ETB")
+  isAvailable   Boolean              @default(true) @map("is_available")
+  sourceNote    String               @map("source_note")
+  collectedAt   DateTime             @default(now()) @map("collected_at")
+
+  product       ProductReference     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  market        Market?              @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  merchant      Merchant?            @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  office        AdministrativeOffice @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  collector     User                 @relation(fields: [collectorId], references: [id], onDelete: Restrict)
+
+  @@index([productId, collectedAt])
+  @@index([officeId])
+  @@map("market_price_observations")
+}
+
+// ------------------------------------------------------------------------------
+// Domain 12: Phase 3 — Consumer Associations, Awareness, Stakeholders, Research
+// ------------------------------------------------------------------------------
+
+model ConsumerAssociation {
+  id             String                @id @default(uuid())
+  name           String
+  registrationNo String?               @unique @map("registration_no")
+  officeId       String                @map("office_id")
+  contactPerson  String                @map("contact_person")
+  contactPhone   String                @map("contact_phone")
+  address        String
+  memberCount    Int                   @default(0) @map("member_count")
+  status         String                @default("ACTIVE")
+  establishedAt  DateTime?             @map("established_at")
+  createdAt      DateTime              @default(now()) @map("created_at")
+
+  office         AdministrativeOffice  @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  members        AssociationMember[]
+  activities     AssociationActivity[]
+
+  @@index([officeId])
+  @@map("consumer_associations")
+}
+
+model AssociationMember {
+  id            String              @id @default(uuid())
+  associationId String              @map("association_id")
+  fullName      String              @map("full_name")
+  roleTitle     String              @map("role_title")
+  phone         String?
+  joinedAt      DateTime            @default(now()) @map("joined_at")
+
+  association   ConsumerAssociation @relation(fields: [associationId], references: [id], onDelete: Cascade)
+
+  @@index([associationId])
+  @@map("association_members")
+}
+
+model AssociationActivity {
+  id             String              @id @default(uuid())
+  associationId  String              @map("association_id")
+  kind           String
+  title          String
+  details        String
+  supportRequest String?             @map("support_request")
+  officerFeedback String?            @map("officer_feedback")
+  status         String              @default("PLANNED")
+  activityDate   DateTime            @map("activity_date")
+  createdAt      DateTime            @default(now()) @map("created_at")
+
+  association    ConsumerAssociation @relation(fields: [associationId], references: [id], onDelete: Cascade)
+
+  @@index([associationId])
+  @@map("association_activities")
+}
+
+model AwarenessCampaign {
+  id             String               @id @default(uuid())
+  title          String
+  channel        String
+  targetAudience String               @map("target_audience")
+  officeId       String               @map("office_id")
+  createdById    String               @map("created_by_id")
+  materialUrl    String?              @map("material_url")
+  summary        String
+  reachedCount   Int                  @default(0) @map("reached_count")
+  status         String               @default("ACTIVE")
+  startDate      DateTime             @map("start_date")
+  endDate        DateTime?            @map("end_date")
+  createdAt      DateTime             @default(now()) @map("created_at")
+
+  office         AdministrativeOffice @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  createdBy      User                 @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  sessions       TrainingSession[]
+
+  @@index([officeId])
+  @@map("awareness_campaigns")
+}
+
+model TrainingSession {
+  id            String                @id @default(uuid())
+  campaignId    String?               @map("campaign_id")
+  officeId      String                @map("office_id")
+  facilitatorId String                @map("facilitator_id")
+  title         String
+  location      String
+  topic         String
+  sessionDate   DateTime              @map("session_date")
+  attendanceCount Int                 @default(0) @map("attendance_count")
+  feedbackSummary String?             @map("feedback_summary")
+  createdAt     DateTime              @default(now()) @map("created_at")
+
+  campaign      AwarenessCampaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  office        AdministrativeOffice  @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  facilitator   User                  @relation(fields: [facilitatorId], references: [id], onDelete: Restrict)
+  participants  TrainingParticipant[]
+
+  @@index([officeId])
+  @@map("training_sessions")
+}
+
+model TrainingParticipant {
+  id          String          @id @default(uuid())
+  sessionId   String          @map("session_id")
+  fullName    String          @map("full_name")
+  affiliation String?
+  attended    Boolean         @default(true)
+  feedback    String?
+
+  session     TrainingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("training_participants")
+}
+
+model StakeholderOrganization {
+  id          String                @id @default(uuid())
+  name        String
+  sector      String
+  contactName String                @map("contact_name")
+  phone       String
+  email       String?
+  address     String?
+  isActive    Boolean               @default(true) @map("is_active")
+  referrals   StakeholderReferral[]
+
+  @@map("stakeholder_organizations")
+}
+
+model StakeholderReferral {
+  id              String                  @id @default(uuid())
+  organizationId  String                  @map("organization_id")
+  officeId        String                  @map("office_id")
+  caseId          String?                 @map("case_id")
+  inspectionId    String?                 @map("inspection_id")
+  reason          String
+  documentsSent   String?                 @map("documents_sent")
+  status          String                  @default("SENT")
+  responseReceived String?                @map("response_received")
+  finalOutcome    String?                 @map("final_outcome")
+  sentAt          DateTime                @default(now()) @map("sent_at")
+  followUpDate    DateTime?               @map("follow_up_date")
+
+  organization    StakeholderOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  office          AdministrativeOffice    @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  case            Case?                   @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  inspection      Inspection?             @relation(fields: [inspectionId], references: [id], onDelete: Restrict)
+
+  @@index([officeId, status])
+  @@map("stakeholder_referrals")
+}
+
+model ResearchProject {
+  id              String   @id @default(uuid())
+  title           String
+  topic           String
+  leadUserId      String   @map("lead_user_id")
+  status          String   @default("PROPOSED")
+  findings        String?
+  recommendations String?
+  followUpStatus  String?  @map("follow_up_status")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  leadUser        User     @relation(fields: [leadUserId], references: [id], onDelete: Restrict)
+
+  @@map("research_projects")
+}
+
+model KnowledgeDocument {
+  id          String   @id @default(uuid())
+  title       String
+  category    String
+  summary     String
+  contentBody String   @map("content_body")
+  authorId    String   @map("author_id")
+  version     String   @default("1.0")
+  isPublic    Boolean  @default(false) @map("is_public")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  author      User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([category])
+  @@map("knowledge_documents")
+}
+
+// ------------------------------------------------------------------------------
+// Domain 13: Phase 4 — Strategic Planning, KPIs & Consumer Satisfaction
+// ------------------------------------------------------------------------------
+
+model StrategicGoal {
+  id          String                 @id @default(uuid())
+  title       String
+  fiscalYear  String                 @map("fiscal_year")
+  description String
+  createdAt   DateTime               @default(now()) @map("created_at")
+  indicators  PerformanceIndicator[]
+
+  @@map("strategic_goals")
+}
+
+model PerformanceIndicator {
+  id                  String               @id @default(uuid())
+  goalId              String               @map("goal_id")
+  officeId            String               @map("office_id")
+  name                String
+  unit                String
+  baseline            Decimal              @db.Decimal(12, 2)
+  annualTarget        Decimal              @db.Decimal(12, 2) @map("annual_target")
+  monthlyTarget       Decimal              @db.Decimal(12, 2) @map("monthly_target")
+  actualValue         Decimal              @default(0) @db.Decimal(12, 2) @map("actual_value")
+  reportingPeriod     String               @map("reporting_period")
+  challenges          String?
+  correctiveAction    String?              @map("corrective_action")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+
+  goal                StrategicGoal        @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  office              AdministrativeOffice @relation(fields: [officeId], references: [id], onDelete: Restrict)
+
+  @@index([goalId])
+  @@index([officeId])
+  @@map("performance_indicators")
+}
+
+model SatisfactionSurvey {
+  id               String                @id @default(uuid())
+  caseId           String?               @map("case_id")
+  officeId         String?               @map("office_id")
+  respondentUserId String?               @map("respondent_user_id")
+  receivedResponse Boolean               @default(true) @map("received_response")
+  problemResolved  Boolean               @default(true) @map("problem_resolved")
+  timelyRating     Int                   @map("timely_rating")
+  respectfulRating Int                   @map("respectful_rating")
+  overallRating    Int                   @map("overall_rating")
+  comments         String?
+  createdAt        DateTime              @default(now()) @map("created_at")
+
+  case             Case?                 @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  office           AdministrativeOffice? @relation(fields: [officeId], references: [id], onDelete: SetNull)
+  respondent       User?                 @relation(fields: [respondentUserId], references: [id], onDelete: SetNull)
+
+  @@index([officeId])
+  @@map("satisfaction_surveys")
 }

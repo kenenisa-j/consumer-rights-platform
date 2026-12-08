@@ -22,6 +22,10 @@ import { CategoriesModule } from './modules/categories/categories.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { SlaModule } from './modules/sla/sla.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { SurveillanceModule } from './modules/surveillance/surveillance.module';
+import { PricesModule } from './modules/prices/prices.module';
+import { DirectorateOpsModule } from './modules/directorate-ops/directorate-ops.module';
+import { PlanningModule } from './modules/planning/planning.module';
 import { PermissionGuard } from './lib/common/guards/permission.guard';
 import { AllExceptionsFilter } from './lib/common/filters/all-exceptions.filter';
 import { TransformInterceptor } from './lib/common/interceptors/transform.interceptor';
@@ -50,6 +54,10 @@ import { TransformInterceptor } from './lib/common/interceptors/transform.interc
     NotificationsModule,
     SlaModule,
     ReportsModule,
+    SurveillanceModule,
+    PricesModule,
+    DirectorateOpsModule,
+    PlanningModule,
   ],
   providers: [
     {

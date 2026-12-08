@@ -2,14 +2,39 @@
 
 import type { CSSProperties } from "react";
 import type { GovLevel } from "@/types/gov";
-import { REPORTS, reportCsv, type Report } from "@/mocks/gov-reports";
-import { Alert } from "@/components/ui/Display";
+
+export interface ReportSection {
+  title: string;
+  note?: string;
+  bars?: { label: string; value: number }[];
+  table?: { head: string[]; rows: string[][] };
+}
+
+export interface Report {
+  range: string;
+  tiles: { value: string; label: string }[];
+  sections: ReportSection[];
+}
+
+function reportCsv(report: Report): string {
+  const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [[q("Report"), q(report.range)].join(",")];
+  for (const t of report.tiles) lines.push([q(t.label), q(t.value)].join(","));
+  for (const s of report.sections) {
+    lines.push("", q(s.title));
+    if (s.bars) for (const b of s.bars) lines.push([q(b.label), q(b.value)].join(","));
+    if (s.table) {
+      lines.push(s.table.head.map(q).join(","));
+      for (const r of s.table.rows) lines.push(r.map(q).join(","));
+    }
+  }
+  return lines.join("\n");
+}
 
 /** Figures for one level, with a CSV download so the numbers can be opened in a spreadsheet. */
-export function ReportsView({ level, initialReport }: { level: GovLevel; initialReport?: Report }) {
-  const report = initialReport || REPORTS[level];
+export function ReportsView({ level, report }: { level: GovLevel; report: Report }) {
   const download = () => {
-    const url = URL.createObjectURL(new Blob(["﻿" + reportCsv(report)], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + reportCsv(report)], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url; a.download = `consumer-protection-report-${level}.csv`; a.click();
     URL.revokeObjectURL(url);
@@ -21,7 +46,6 @@ export function ReportsView({ level, initialReport }: { level: GovLevel; initial
         <div><h1>Reports</h1><p>{report.range}</p></div>
         <button className="btn btn--secondary" type="button" onClick={download}>Download as CSV</button>
       </div>
-      <Alert icon="chart" title="Sample figures">These numbers are worked out once for the demo so the totals agree. The live report counts the real cases.</Alert>
       <div className="tiles">{report.tiles.map(t => <div key={t.label} className="tile"><b>{t.value}</b><span>{t.label}</span></div>)}</div>
       <div className="grid-2">
         {report.sections.map(s => {

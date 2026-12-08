@@ -8,6 +8,7 @@ import { Alert, KeyValue, StatusPill, Timeline } from "@/components/ui/Display";
 import { formatSize } from "@/lib/format";
 import { isGovLevel } from "@/features/gov/levels";
 import { RedirectCase } from "@/features/gov/RedirectCase";
+import { GovCaseActions } from "@/features/gov/GovCaseActions";
 
 type Props = { params: Promise<{ level: string; reference: string }> };
 
@@ -60,7 +61,7 @@ export default async function GovCasePage({ params }: Props) {
             <p className="small muted mt-4 mb-0">Only officers see these details. The business sees &ldquo;{c.alias}&rdquo;.</p></div>
           <div className="card card--flat"><h2 style={{ fontSize: "1.05rem" }}>Held by</h2>
             <KeyValue single rows={[["Office", c.handledBy?.name ?? "—"], ["Received", niceDate(c.createdAt, true)], ["Answer due", c.dueBy ? niceDate(c.dueBy) : "—"]]} /></div>
-          <Alert tone="info" icon="bell" title="More actions are coming">You can send the case to another office and write to the consumer. Accepting, assigning an officer and meetings are added in the next step.</Alert>
+          <GovCaseActions reference={c.reference} status={c.status} />
         </aside>
       </div>
     </>

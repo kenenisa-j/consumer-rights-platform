@@ -5,9 +5,10 @@ import { REFERENCE_PATTERNS } from "@consumer-rights/contracts";
 import { freeCallNumber } from "@/lib/config";
 import { serverGet } from "@/lib/server-api";
 import { toCaseData, type ApiCase } from "@/lib/case-data";
-import { Alert } from "@/components/ui/Display";
 import { CaseView } from "@/features/cases/CaseView";
 import { AddEvidence } from "@/features/cases/AddEvidence";
+import { ConsumerSettlementPanel, type SettlementOfferItem } from "@/features/cases/ConsumerSettlementPanel";
+import { SatisfactionSurveyPanel } from "@/features/cases/SatisfactionSurveyPanel";
 
 type Props = { params: Promise<{ reference: string }> };
 
@@ -20,7 +21,10 @@ export default async function CasePage({ params }: Props) {
   const { reference } = await params;
   await requirePortal("consumer", `/cases/${reference}`);
   if (!REFERENCE_PATTERNS.complaint.test(reference)) notFound();
-  const found = await serverGet<ApiCase>(`/complaints/${reference}`);
+  const [found, caseDetail] = await Promise.all([
+    serverGet<ApiCase>(`/complaints/${reference}`),
+    serverGet<{ case: { status: string; offers?: SettlementOfferItem[] } }>(`/cases/${reference}`),
+  ]);
   if (!found) notFound();
   return (
     <>
@@ -31,9 +35,17 @@ export default async function CasePage({ params }: Props) {
       </div>
       <CaseView initial={toCaseData(found)} freeCall={freeCallNumber()} />
       <div className="container stack">
-        {found.status.startsWith("CLOSED") || found.status.startsWith("RESOLVED") ? null : <AddEvidence reference={reference} existing={found.evidence.length} />}
-        <Alert tone="info" icon="bell" title="Offers are coming">
-        You can follow your case and write to the officer or the business in Messages. Settling an offer here is added in the next step of the build.</Alert></div>
+        <ConsumerSettlementPanel
+          reference={reference}
+          initialStatus={caseDetail?.case?.status ?? found.status}
+          initialOffers={caseDetail?.case?.offers ?? []}
+        />
+        {found.status.startsWith("CLOSED") || found.status.startsWith("RESOLVED") ? (
+          <SatisfactionSurveyPanel />
+        ) : (
+          <AddEvidence reference={reference} existing={found.evidence.length} />
+        )}
+      </div>
     </>
   );
 }

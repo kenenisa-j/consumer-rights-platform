@@ -11,15 +11,12 @@ import { CreateMerchantDto } from './dto/create-merchant.dto';
 import { UpdateMerchantDto } from './dto/update-merchant.dto';
 import { QueryMerchantDto } from './dto/query-merchant.dto';
 import { VerifyMerchantDto } from './dto/verify-merchant.dto';
-
-const GOV_ROLES: RoleCode[] = [
-  RoleCode.SYSTEM_SUPERADMIN,
-  RoleCode.BUREAU_ADMIN,
-  RoleCode.BUREAU_OFFICER,
-  RoleCode.SUBCITY_COORDINATOR,
-  RoleCode.WOREDA_ADMIN,
-  RoleCode.WOREDA_OFFICER,
-];
+import {
+  applyMerchantReadScope,
+  assertMerchantManageJurisdiction,
+  assertMerchantReadJurisdiction,
+  getMerchantActorContext,
+} from './merchant-jurisdiction';
 
 @Injectable()
 export class MerchantsService {
@@ -44,10 +41,10 @@ export class MerchantsService {
       await this.validateMarket(dto.marketId, dto.woredaOfficeId);
     }
 
-    const actor = await this.getActorContext(actorUserId);
+    const actor = await getMerchantActorContext(this.prisma, actorUserId);
     const isGovStaff = Boolean(actor.govRole);
     if (isGovStaff) {
-      this.assertJurisdiction(actor, woreda);
+      assertMerchantManageJurisdiction(actor, woreda);
     }
 
     const verificationStatus = isGovStaff ? 'VERIFIED' : 'PENDING';
@@ -135,7 +132,7 @@ export class MerchantsService {
    * Lists merchants with jurisdiction scoping for government staff.
    */
   async findAll(actorUserId: string, query: QueryMerchantDto) {
-    const actor = await this.getActorContext(actorUserId);
+    const actor = await getMerchantActorContext(this.prisma, actorUserId);
     const where: Prisma.MerchantWhereInput = {};
 
     if (query.search) {
@@ -152,15 +149,7 @@ export class MerchantsService {
     if (query.isActive !== undefined) where.isActive = query.isActive;
     if (query.marketId) where.marketId = query.marketId;
 
-    if (actor.govRole === RoleCode.SYSTEM_SUPERADMIN || actor.govRole === RoleCode.BUREAU_ADMIN) {
-      if (query.woredaOfficeId) where.woredaOfficeId = query.woredaOfficeId;
-      if (query.subcityCode) where.woredaOffice = { subcityCode: query.subcityCode };
-    } else if (actor.level === OfficeLevel.SUBCITY) {
-      where.woredaOffice = { subcityCode: actor.subcityCode! };
-      if (query.woredaOfficeId) where.woredaOfficeId = query.woredaOfficeId;
-    } else if (actor.level === OfficeLevel.WOREDA) {
-      where.woredaOfficeId = actor.officeId!;
-    }
+    applyMerchantReadScope(actor, query, where);
 
     return this.prisma.merchant.findMany({
       where,
@@ -180,7 +169,7 @@ export class MerchantsService {
     });
   }
 
-  async findById(id: string) {
+  private async loadMerchantById(id: string) {
     const merchant = await this.prisma.merchant.findUnique({
       where: { id },
       include: {
@@ -191,7 +180,7 @@ export class MerchantsService {
             id: true,
             roleInBusiness: true,
             isPrimaryContact: true,
-            user: { select: { id: true, fullName: true, phoneNumber: true, email: true } },
+            user: { select: { id: true, fullName: true } },
           },
         },
       },
@@ -202,12 +191,19 @@ export class MerchantsService {
     return merchant;
   }
 
+  async findById(actorUserId: string, id: string) {
+    const actor = await getMerchantActorContext(this.prisma, actorUserId);
+    const merchant = await this.loadMerchantById(id);
+    assertMerchantReadJurisdiction(actor, merchant.woredaOffice);
+    return merchant;
+  }
+
   async updateMerchant(actorUserId: string, id: string, dto: UpdateMerchantDto) {
-    const merchant = await this.findById(id);
-    const actor = await this.getActorContext(actorUserId);
+    const merchant = await this.loadMerchantById(id);
+    const actor = await getMerchantActorContext(this.prisma, actorUserId);
 
     if (actor.govRole) {
-      this.assertJurisdiction(actor, merchant.woredaOffice);
+      assertMerchantManageJurisdiction(actor, merchant.woredaOffice);
     } else {
       await this.assertMerchantOwner(actorUserId, id);
     }
@@ -243,9 +239,9 @@ export class MerchantsService {
   }
 
   async verifyMerchant(actorUserId: string, id: string, _dto: VerifyMerchantDto) {
-    const merchant = await this.findById(id);
-    const actor = await this.getActorContext(actorUserId);
-    this.assertJurisdiction(actor, merchant.woredaOffice);
+    const merchant = await this.loadMerchantById(id);
+    const actor = await getMerchantActorContext(this.prisma, actorUserId);
+    assertMerchantManageJurisdiction(actor, merchant.woredaOffice);
 
     return this.prisma.merchant.update({
       where: { id },
@@ -258,9 +254,9 @@ export class MerchantsService {
   }
 
   async rejectMerchant(actorUserId: string, id: string, _dto: VerifyMerchantDto) {
-    const merchant = await this.findById(id);
-    const actor = await this.getActorContext(actorUserId);
-    this.assertJurisdiction(actor, merchant.woredaOffice);
+    const merchant = await this.loadMerchantById(id);
+    const actor = await getMerchantActorContext(this.prisma, actorUserId);
+    assertMerchantManageJurisdiction(actor, merchant.woredaOffice);
 
     return this.prisma.merchant.update({
       where: { id },
@@ -273,9 +269,9 @@ export class MerchantsService {
   }
 
   async suspendMerchant(actorUserId: string, id: string, _dto: VerifyMerchantDto) {
-    const merchant = await this.findById(id);
-    const actor = await this.getActorContext(actorUserId);
-    this.assertJurisdiction(actor, merchant.woredaOffice);
+    const merchant = await this.loadMerchantById(id);
+    const actor = await getMerchantActorContext(this.prisma, actorUserId);
+    assertMerchantManageJurisdiction(actor, merchant.woredaOffice);
 
     return this.prisma.merchant.update({
       where: { id },
@@ -309,57 +305,6 @@ export class MerchantsService {
         message: 'Selected market does not belong to the selected Woreda office.',
       });
     }
-  }
-
-  private async getActorContext(actorUserId: string) {
-    const actor = await this.prisma.user.findUnique({
-      where: { id: actorUserId },
-      include: {
-        roles: { include: { role: true } },
-        offices: { where: { isActive: true }, include: { office: true }, take: 1 },
-      },
-    });
-    if (!actor) throw new ForbiddenException({ code: 'ACTOR_NOT_FOUND', message: 'Actor user not found.' });
-
-    const userRoleCodes = actor.roles.map((r) => r.role.code as RoleCode);
-    const govRole = userRoleCodes.find((code) => GOV_ROLES.includes(code)) || null;
-
-    const office = actor.offices[0]?.office || null;
-    return {
-      userId: actor.id,
-      govRole,
-      officeId: office?.id || null,
-      level: office?.level || null,
-      subcityCode: office?.subcityCode || null,
-    };
-  }
-
-  private assertJurisdiction(
-    actor: { govRole: RoleCode | null; officeId: string | null; level: OfficeLevel | null; subcityCode: string | null },
-    woredaOffice: { id: string; subcityCode?: string | null },
-  ) {
-    if (actor.govRole === RoleCode.SYSTEM_SUPERADMIN || actor.govRole === RoleCode.BUREAU_ADMIN) return;
-
-    if (actor.level === OfficeLevel.SUBCITY) {
-      if (actor.subcityCode && woredaOffice.subcityCode === actor.subcityCode) return;
-      throw new ForbiddenException({
-        code: 'OUTSIDE_SUBCITY_JURISDICTION',
-        message: 'Sub-City coordinators can only manage merchants within their Sub-City.',
-      });
-    }
-
-    if (actor.level === OfficeLevel.WOREDA) {
-      if (actor.officeId === woredaOffice.id) return;
-      throw new ForbiddenException({
-        code: 'OUTSIDE_WOREDA_JURISDICTION',
-        message: 'Woreda administrators can only manage merchants in their specific Woreda.',
-      });
-    }
-
-    throw new ForbiddenException({
-      code: 'UNAUTHORIZED_MERCHANT_MANAGEMENT',
-      message: 'You do not have administrative jurisdiction to manage merchants.',
-    });
   }
 
   private async assertMerchantOwner(userId: string, merchantId: string) {

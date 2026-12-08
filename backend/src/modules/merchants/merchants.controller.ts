@@ -52,8 +52,9 @@ export class MerchantsController {
 
   @Get(':id')
   @RequirePermission('merchants:read')
-  async findOne(@Param('id') id: string) {
-    return this.merchantsService.findById(id);
+  async findOne(@Req() req: Request, @Param('id') id: string) {
+    const actorUserId = (req as any).user.id;
+    return this.merchantsService.findById(actorUserId, id);
   }
 
   @Patch(':id')

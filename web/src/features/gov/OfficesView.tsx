@@ -1,56 +1,169 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { GovLevel } from "@/types/gov";
-import { OFFICE, PATH, PLACES } from "@/mocks/gov-admin";
+import { apiGet, apiPatch } from "@/lib/api";
 import { Alert, KeyValue } from "@/components/ui/Display";
 import { Dialog } from "@/components/ui/Dialog";
 import { TextField } from "@/components/ui/Field";
 
-// The hyphen is escaped: browsers compile `pattern` with the `v` flag, where a bare "-" in a class is a syntax error
-// and an invalid pattern is silently ignored (the field would accept anything).
-const PHONE = String.raw`0[0-9]{2,3}[ \-]?[0-9]{3}[ \-]?[0-9]{3,4}|(\+251 ?)[0-9]( ?[0-9]){8}`;
-const EDITABLE = ["Address", "Phone", "Open", "Meeting room"];
+interface OfficeItem {
+  id: string;
+  code: string;
+  nameEn: string;
+  nameAm: string;
+  level: "CITY_BUREAU" | "SUBCITY" | "WOREDA";
+  subcityCode: string | null;
+  woredaCode: string | null;
+  address: string;
+  phone: string;
+  email: string | null;
+  isActive: boolean;
+}
 
-/** The office, where it sits on the path, and the places it covers. Woreda and Sub-City can edit their own details. */
+interface MeData {
+  office?: { id: string; name: string; level: string } | null;
+}
+
+/** Real administrative offices from /api/offices and the signed-in officer's office from /api/me. */
 export function OfficesView({ level }: { level: GovLevel }) {
-  const info = OFFICE[level];
-  const [rows, setRows] = useState(info.rows);
-  const [open, setOpen] = useState(false);
+  const [offices, setOffices] = useState<OfficeItem[]>([]);
+  const [myOfficeId, setMyOfficeId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<OfficeItem | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const places = PLACES[level];
-  const value = (k: string) => rows.find(([key]) => key === k)?.[1] ?? "";
 
-  const save = (e: FormEvent<HTMLFormElement>) => {
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    const [offRes, meRes] = await Promise.all([
+      apiGet<{ offices: OfficeItem[] }>("/api/offices"),
+      apiGet<MeData>("/api/me"),
+    ]);
+    setLoading(false);
+    if (!offRes.ok) {
+      setLoadError(offRes.error);
+      return;
+    }
+    setOffices(offRes.data.offices ?? []);
+    if (meRes.ok && meRes.data.office?.id) {
+      setMyOfficeId(meRes.data.office.id);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const myOffice = offices.find(o => o.id === myOfficeId) ?? null;
+
+  const visibleOffices = offices.filter(o => {
+    if (level === "bureau") return o.level === "SUBCITY" || o.level === "CITY_BUREAU";
+    if (level === "subcity") return o.level === "WOREDA" && myOffice?.subcityCode ? o.subcityCode === myOffice.subcityCode : o.level === "SUBCITY";
+    return o.id === myOfficeId;
+  });
+
+  const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!editing || busy) return;
     const d = new FormData(e.currentTarget);
-    setRows(rs => rs.map(([k, v]) => [k, EDITABLE.includes(k) ? String(d.get(k) ?? v).trim() : v] as [string, string]));
-    setOpen(false); setSaved(true);
+    const s = (k: string) => String(d.get(k) ?? "").trim();
+
+    setBusy(true);
+    setSaveError(null);
+    const res = await apiPatch<{ office: OfficeItem }>(`/api/offices/${encodeURIComponent(editing.id)}`, {
+      address: s("address"),
+      phone: s("phone"),
+      email: s("email") || undefined,
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setSaveError(res.error);
+      return;
+    }
+    setEditing(null);
+    setSaved(true);
+    await load();
   };
 
   return (
     <>
-      <div className="ws-title"><div><h1>Offices</h1><p>{level === "bureau" ? "The path a complaint takes, and who holds it at each step" : "Your office, where it sits on the path, and the places you cover"}</p></div>
-        {info.editable && <button className="btn btn--accent" type="button" onClick={() => setOpen(true)}>Edit office details</button>}</div>
-      <div className="stack">
-        {saved && <Alert tone="ok" icon="check" role="status" title="Office details saved." >They show to consumers who are sent to you.</Alert>}
-        <div className="card"><h2>{level === "bureau" ? "From the business to the last level" : "Where you sit on the path"}</h2>
-          <ol className="chain">{PATH[level].map(s => <li key={s.name} className={s.here ? "now" : "done"}><b>{s.name}</b><span>{s.note}</span></li>)}</ol></div>
-        {info.editable && <div className="card"><h2>Your office</h2><KeyValue rows={rows.map(([k, v]) => [k, v] as const)} /></div>}
-        <div className="card"><h2>{places.title}</h2>
-          <div className="table-wrap"><table className="table table--stack"><caption className="visually-hidden">{places.title}</caption>
-            <thead><tr>{places.head.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
-            <tbody>{places.rows.map(r => <tr key={r[0]}>{r.map((c, i) => <td key={i} data-label={places.head[i]}>{i === 0 ? <b>{c}</b> : c}</td>)}</tr>)}</tbody></table></div></div>
+      <div className="ws-title">
+        <div>
+          <h1>Offices</h1>
+          <p>{level === "bureau" ? "City Bureau and the 11 Sub-City trade offices" : "Your office and the jurisdictions in your scope"}</p>
+        </div>
+        {myOffice && (
+          <button className="btn btn--accent" type="button" onClick={() => { setSaveError(null); setEditing(myOffice); }}>
+            Edit office details
+          </button>
+        )}
       </div>
 
-      <Dialog open={open} onClose={() => setOpen(false)} title="Edit office details">
-        <form onSubmit={save}>
-          <TextField id="of-address" name="Address" label="Address" required maxLength={160} defaultValue={value("Address")} invalid="Write the address." />
-          <TextField id="of-phone" name="Phone" label="Phone" type="tel" required pattern={PHONE} defaultValue={value("Phone")} invalid="Write a phone number such as 0116 000 707." />
-          <TextField id="of-room" name="Meeting room" label="Meeting room" maxLength={60} defaultValue={value("Meeting room")} />
-          <TextField id="of-hours" name="Open" label="Open" required maxLength={80} defaultValue={value("Open")} invalid="Write the opening hours." />
-          <div className="btn-row"><button className="btn" type="submit">Save</button><button className="btn btn--secondary" type="button" onClick={() => setOpen(false)}>Cancel</button></div>
-        </form>
+      <div className="stack">
+        {saved && <Alert tone="ok" icon="check" role="status" title="Office details saved." />}
+        {loadError && <Alert tone="warn" icon="flag" title="We could not load offices">{loadError}</Alert>}
+        {loading ? (
+          <div className="card"><p className="muted mb-0">Loading offices…</p></div>
+        ) : !loadError && (
+          <>
+            {myOffice && (
+              <div className="card">
+                <h2>Your office</h2>
+                <KeyValue rows={[
+                  ["Name", `${myOffice.nameEn} (${myOffice.nameAm})`],
+                  ["Code", myOffice.code],
+                  ["Address", myOffice.address],
+                  ["Phone", myOffice.phone],
+                  ["Email", myOffice.email ?? "—"],
+                ]} />
+              </div>
+            )}
+            <div className="card">
+              <h2>{level === "bureau" ? "Sub-City & Bureau offices" : "Offices in scope"} ({visibleOffices.length})</h2>
+              {visibleOffices.length === 0 ? (
+                <p className="muted mb-0">No offices found.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="table table--stack">
+                    <caption className="visually-hidden">Offices</caption>
+                    <thead>
+                      <tr><th scope="col">Office</th><th scope="col">Code</th><th scope="col">Address</th><th scope="col">Phone</th></tr>
+                    </thead>
+                    <tbody>
+                      {visibleOffices.map(o => (
+                        <tr key={o.id}>
+                          <td><b>{o.nameEn}</b><small>{o.nameAm}</small></td>
+                          <td data-label="Code">{o.code}</td>
+                          <td data-label="Address">{o.address}</td>
+                          <td data-label="Phone">{o.phone}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      <Dialog open={editing !== null} onClose={() => setEditing(null)} title="Edit office details">
+        {saveError && <div className="field-error-summary"><Alert tone="bad" icon="flag" role="alert" title={saveError} /></div>}
+        {editing && (
+          <form onSubmit={save} className="stack">
+            <TextField id="of-address" name="address" label="Address" required maxLength={255} defaultValue={editing.address} />
+            <TextField id="of-phone" name="phone" label="Phone" type="tel" required maxLength={30} defaultValue={editing.phone} />
+            <TextField id="of-email" name="email" label="Email (optional)" type="email" maxLength={120} defaultValue={editing.email ?? ""} />
+            <div className="btn-row">
+              <button className="btn" type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+              <button className="btn btn--secondary" type="button" onClick={() => setEditing(null)} disabled={busy}>Cancel</button>
+            </div>
+          </form>
+        )}
       </Dialog>
     </>
   );

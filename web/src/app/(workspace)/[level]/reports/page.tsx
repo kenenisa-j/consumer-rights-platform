@@ -1,67 +1,98 @@
 import { notFound } from "next/navigation";
-import { ReportsView } from "@/features/gov/ReportsView";
+import { serverGet } from "@/lib/server-api";
+import { statusOf } from "@/lib/case-status";
+import { Alert, EmptyState } from "@/components/ui/Display";
+import { ReportsView, type Report, type ReportSection } from "@/features/gov/ReportsView";
 import { isGovLevel } from "@/features/gov/levels";
-import { REPORTS, type Report } from "@/mocks/gov-reports";
 
 export const metadata = { title: "Reports" };
 
-// Prototype: woreda|subcity|bureau/reports.html. Scoped to the level: market, Woreda or the whole city.
+interface OverviewData {
+  totalComplaints: number;
+  openCount: number;
+  resolvedCount: number;
+  closedCount: number;
+  overdueCount: number;
+  averageResolutionDays: number;
+  slaComplianceRatePercent: number;
+}
+
+interface CategoryItem {
+  categoryId: string;
+  categoryCode: string;
+  categoryName: string;
+  count: number;
+  totalDisputedAmount: number;
+}
+
+interface StatusItem {
+  status: string;
+  count: number;
+  percentage: number;
+}
+
+// Prototype: woreda|subcity|bureau/reports.html. Scoped to the level: Woreda, Sub-City or the whole city.
 export default async function ReportsPage({ params }: { params: Promise<{ level: string }> }) {
   const { level } = await params;
   if (!isGovLevel(level)) notFound();
 
-  let report: Report = REPORTS[level];
+  const [overview, categories, statuses] = await Promise.all([
+    serverGet<OverviewData>("/government/reports/overview"),
+    serverGet<CategoryItem[]>("/government/reports/cases-by-category"),
+    serverGet<StatusItem[]>("/government/reports/cases-by-status"),
+  ]);
 
-  try {
-    const { cookies } = await import("next/headers");
-    const { API_URL } = await import("@/lib/session");
-    const jar = await cookies();
-    if (jar.getAll().length > 0) {
-      const [overviewRes, categoryRes] = await Promise.all([
-        fetch(`${API_URL}/api/government/reports/overview`, {
-          headers: { cookie: jar.toString() },
-          cache: "no-store",
-        }),
-        fetch(`${API_URL}/api/government/reports/cases-by-category`, {
-          headers: { cookie: jar.toString() },
-          cache: "no-store",
-        }),
-      ]);
-
-      if (overviewRes.ok) {
-        const ov = await overviewRes.json();
-        const catBody = categoryRes.ok ? await categoryRes.json() : null;
-        const categories = Array.isArray(catBody?.categories) ? catBody.categories : [];
-
-        const tiles = [
-          { value: String(ov.totalComplaints ?? report.tiles[0].value), label: "Received" },
-          { value: String(ov.resolvedCount ?? report.tiles[1].value), label: "Resolved" },
-          { value: `${ov.slaComplianceRatePercent ?? 100}%`, label: "SLA compliance" },
-          { value: `${ov.averageResolutionDays ?? 0} days`, label: "Average to resolve" },
-        ];
-
-        const sections = [...report.sections];
-        if (categories.length > 0) {
-          sections[0] = {
-            title: "By category",
-            note: "Real-time complaint count by category.",
-            bars: categories.map((c: any) => ({
-              label: c.name || c.code || "Other",
-              value: Number(c.count) || 0,
-            })),
-          };
-        }
-
-        report = {
-          range: `Live Operational Report · ${new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" })}`,
-          tiles,
-          sections,
-        };
-      }
-    }
-  } catch {
-    // fallback to demo mock data
+  if (overview === null) {
+    return (
+      <>
+        <div className="ws-title"><div><h1>Reports</h1><p>Live operational summary</p></div></div>
+        <Alert tone="warn" icon="flag" title="We could not load the reports.">Try again in a moment.</Alert>
+      </>
+    );
   }
 
-  return <ReportsView level={level} initialReport={report} />;
+  if (overview.totalComplaints === 0) {
+    return (
+      <>
+        <div className="ws-title"><div><h1>Reports</h1><p>Live operational summary</p></div></div>
+        <EmptyState title="No complaints recorded yet">
+          <p className="muted mb-0">Figures will appear here once complaints are submitted in your jurisdiction.</p>
+        </EmptyState>
+      </>
+    );
+  }
+
+  const sections: ReportSection[] = [];
+  if (Array.isArray(categories) && categories.length > 0) {
+    sections.push({
+      title: "By category",
+      note: "Live complaint count and disputed amount by category.",
+      bars: categories.map(c => ({ label: c.categoryName || c.categoryCode || "Other", value: c.count })),
+      table: {
+        head: ["Category", "Cases", "Disputed (ETB)"],
+        rows: categories.map(c => [c.categoryName || c.categoryCode, String(c.count), c.totalDisputedAmount.toLocaleString("en")]),
+      },
+    });
+  }
+
+  if (Array.isArray(statuses) && statuses.length > 0) {
+    sections.push({
+      title: "By status",
+      note: "Current distribution of complaints across workflow statuses.",
+      bars: statuses.map(s => ({ label: statusOf(s.status).label, value: s.count })),
+    });
+  }
+
+  const report: Report = {
+    range: `Live Operational Report · ${new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" })}`,
+    tiles: [
+      { value: String(overview.totalComplaints), label: "Received" },
+      { value: String(overview.resolvedCount), label: "Resolved" },
+      { value: `${overview.slaComplianceRatePercent}%`, label: "SLA compliance" },
+      { value: `${overview.averageResolutionDays} days`, label: "Average to resolve" },
+    ],
+    sections,
+  };
+
+  return <ReportsView level={level} report={report} />;
 }

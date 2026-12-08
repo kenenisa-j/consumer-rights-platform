@@ -44,9 +44,13 @@ export interface MenuGroup { title: string; items: MenuItem[] }
 export const GOV_MENU: MenuGroup[] = [
   { title: "Work", items: [
     { slug: "dashboard", label: "Dashboard", icon: "grid" }, { slug: "cases", label: "Cases", icon: "folder", count: "cases" },
+    { slug: "surveillance", label: "Market surveillance", icon: "shield" }, { slug: "prices", label: "Market prices", icon: "tag" },
     { slug: "intake", label: "New complaint", icon: "plus" }, { slug: "calls", label: "Free call line", icon: "phone", count: "calls" },
     { slug: "tips", label: "Tips", icon: "flag", count: "tips" }, { slug: "messages", label: "Messages", icon: "chat", count: "messages" }] },
-  { title: "Insight", items: [{ slug: "reports", label: "Reports", icon: "chart" }] },
+  { title: "Insight", items: [
+    { slug: "reports", label: "Reports", icon: "chart" }, { slug: "planning", label: "Planning & KPIs", icon: "chart" },
+    { slug: "associations", label: "Associations", icon: "users" }, { slug: "awareness", label: "Awareness", icon: "news" },
+    { slug: "stakeholders", label: "Stakeholders", icon: "building" }, { slug: "research", label: "Research & docs", icon: "file" }] },
   { title: "Administration", items: [
     { slug: "staff", label: "Staff and roles", icon: "users" }, { slug: "offices", label: "Offices", icon: "building" },
     { slug: "categories", label: "Categories", icon: "tag" }, { slug: "content", label: "Public content", icon: "news", count: "content" },
